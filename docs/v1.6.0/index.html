@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v1.6.0 火焰重建 · 2026.12.25</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(1450px,96%);background:#080f18;color:#e7eff7;font:14px/1.55 "Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.row,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:20px 0}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:1px}h2{font-size:16px;font-weight:600}small,.sub,p{color:#9eb2c5;font-size:13px}b{color:#ffb87a}button,select,input[type=number]{font:inherit;color:inherit;background:#162638;border:1px solid #304357;border-radius:7px;padding:6px 11px}button,select,input{cursor:pointer;accent-color:#fca763}button:hover,select:hover{border-color:#fca763}input[type=range]{min-width:65px;flex:1}input[type=number]{width:74px}.push{margin-left:auto}
+main{display:grid;grid-template-columns:36% 1fr;gap:14px}section,footer{border:1px solid #263748;border-radius:14px;background:#0e1a28;padding:17px}#vol{width:100%;display:block;aspect-ratio:1;cursor:grab;touch-action:none;background:#050b13;border-radius:9px;margin:12px 0}
+#right{display:grid;gap:14px;grid-template-rows:auto 1fr}.rig{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:14px}
+svg{width:100%;max-height:315px;overflow:visible}g[role]{cursor:pointer;outline:none}g[role]:hover circle,g[role]:focus circle{stroke:white;stroke-width:2px}text{font-family:system-ui;font-size:12px;text-anchor:middle;font-weight:600;pointer-events:none}
+#views{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:14px 0}#views canvas{width:100%;display:block;background:black;border-radius:7px;margin-top:6px;cursor:zoom-in}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.metrics b{display:block;font:600 21px/1.6 system-ui}.line{border-top:1px solid #293c50;padding-top:10px;margin-top:12px}.dot{color:#60dacf}#key{height:6px;background:linear-gradient(90deg,#050b13,#942205,#ff912d,#fff9b8);border-radius:4px;margin-top:12px}footer{position:sticky;bottom:0;margin:14px 0;z-index:1}#play{background:#f9ae69;color:#161c24;font-weight:bold}#warning{color:#ffc58a;min-height:20px}dialog{background:#122131;color:white;border-radius:10px;border:1px solid #536576}dialog canvas{width:min(80vw,95vh)}dialog::backdrop{background:#030710d9}
+@media(max-width:920px){main{grid-template-columns:1fr}#vol{max-width:490px;margin:auto}.rig{grid-template-columns:1fr 1fr}}@media(max-width:600px){.rig{grid-template-columns:1fr}#views{grid-template-columns:1fr 1fr}section{padding:10px}footer{gap:5px}#time{flex-basis:100%}.metrics b{font-size:16px}}
+#stamp{flex:0 0 12em;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:720px){#stamp{flex-basis:100%;text-align:center}#time{order:-1;flex-basis:100%}}
+#names{display:flex;text-align:center;margin-top:10px}#names b{flex:1;color:#70ded1}#names b:empty{display:none}#names #secondary{color:#ffb87a}#vol{margin-top:5px}</style>
+<header><h1>火焰三维重建</h1><small>2026.12.25　v1.6.0　<a style="color:#66d6ca" href="../index.html">五种方法版</a>　<a style="color:#66d6ca" href="../report.pdf" target="_blank">报告 ↗</a></small>
+<div class="row push"><select id="cond" aria-label="工况"><option value="flame">flame　·　25-25</option><option value="flame2">flame2　·　25-30</option><option value="flame3">flame3　·　25-16</option></select>
+<label>主图 <select id="method" aria-label="重建方法"><option value="splat">高斯泼溅</option><option value="neural">神经发射场</option><option value="em">ML-EM　25 次</option><option value="tv">FISTA + TV　60 次</option><option value="nnls">非负 FISTA　60 次</option><option value="cgls">CGLS　30 次</option><option value="sirt">非负 SIRT　200 次</option></select></label><label>并排 <select id="ref" aria-label="对照方法"><option value="">关闭</option></select></label></div></header>
+<main><section><div class="row"><h2>相对发射强度</h2><select id="mode" class="push"><option>三维体渲染</option><option>YZ 剖面</option><option>XZ 剖面</option><option>XY 剖面</option></select><button id="reset">复位</button></div>
+<div id="names"><b id="primary"></b><b id="secondary"></b></div><canvas id="vol" width="520" height="520"></canvas>
+<div class="row"><small id="where">拖动旋转 · −Z 向上</small><input id="pos" aria-label="剖面位置" type="range" min="0" max="43" value="22"></div>
+<div class="row line">不透明度<input type="range" id="opacity" value="45">阈值<input type="range" min="0" max="100" value="12" id="cut"><b id="level"></b></div>
+<div id="key"></div><div class="row"><small>0</small><small class="push" id="high"></small></div>
+<p class="line" id="warning"></p><p>体数据仅显示正值。网格范围 X −11 至 11，Y −13 至 9，Z −25 至 23 mm。坐标原点为参考标定块中心。</p></section>
+<div id="right"><section class="rig">
+<svg id="rig" viewBox="-182 -158 364 316" aria-label="标定相机位姿俯视图"></svg>
+<div><div class="row"><h2>相机阵列</h2><select class="push" id="cam" aria-label="物理相机"></select></div>
+<p>点击编号切换视角。三角形指向光轴方向。</p>
+<div class="row line"><b id="selected"></b><small id="status"></small></div>
+<p id="coords"></p><p id="axis"></p>
+<div class="line"><span class="dot">● <span id="nc"></span> 台参与求解</span>　<span class="sub">● <span id="nx"></span> 台仅对照</span></div><p>1 号缺标定图，未纳入阵列。俯视图沿用标定块坐标，位置单位为 mm。</p></div></section>
+<section><div class="row"><h2 id="pair">逐机对照</h2><small class="push">显示上限</small><select id="gain" aria-label="灰度上限"><option>4 DN</option><option>8 DN</option><option>16 DN</option><option>30 DN</option></select></div>
+<div id="views"><div>实拍 · 已扣背景<canvas width="184" height="141" id="obs"></canvas></div><div>重投影 · SS4<canvas width="184" height="141" id="sim"></canvas></div><div>绝对差值 · ×2<canvas width="184" height="141" id="diff"></canvas></div></div>
+<div class="metrics"><div>全图相对 L2<b id="full"></b></div><div>域内相对 L2<b id="roi"></b></div><div>全图 RMSE<b id="rmse"></b></div></div>
+<p class="line">对照图和误差对应主图。<button id="detail">查看原尺寸</button>　相机预览 92 × 71，原图 184 × 141。三维网格与误差统计保持不变。工况数字依次为空气、丙烷设定百分数。</p></section></div></main>
+<footer><button id="play">播放</button><button id="prev">‹</button><input type="range" id="time" min="1" max="500" value="1" aria-label="时间轴"><button id="next">›</button><input type="number" id="num" min="1" max="500" value="1" aria-label="跳转帧"><span>/ 500 帧</span><select id="speed"><option value="250">4 帧/秒</option><option value="100" selected>10 帧/秒</option><option value="50">20 帧/秒</option></select><small id="stamp"></small></footer>
+<dialog id="zoom"><canvas id="big" width="184" height="141"></canvas><p>点击关闭</p></dialog>
+<script>
+const meta={"grid_xyz": [44, 44, 96], "bounds_xyz_mm": [-11, 11, -13, 9, -25, 23], "pitch_mm": 0.5, "ids": [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 2, 3, 4, 5, 6], "use": [2, 5, 8, 11, 12, 13, 14, 15, 16, 17, 20], "held": [5, 12, 16, 20], "hashes": {"result\\v1.0.3\\mc_calib\\calibrated_cameras_data.yml": "641c7c61e72f25e19db4b8e7999f951f6a0a85ddb7bcc95f2cd7ca2c21480029", "result\\v1.0.3\\camera_poses_cube_mm.yml": "e03c8a513d5880a654371c22da111c5623518aee6c9ec1cb0dab8d882ad547fb", "result\\v1.0.3\\calibration_metadata.json": "8cd03ea0907f4caf529dde9f739797e578569f8674d368077ff804f2b6962ca8"}, "crop": [7, 148, 10, 194], "binning": 4, "active": {"flame": [2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 20], "flame2": [2, 5, 8, 11, 12, 13, 14, 15, 16, 17, 20], "flame3": [2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18, 20]}, "methods": ["neural", "splat"], "frames": 500, "steps": {"neural": 140, "splat": 80}, "T": [[[0.05983154153813464, 0.003413252259514561, -0.9982026529448734, 301.8381377603585], [-0.9979122247774648, -0.02415724671744978, -0.059896736728497886, 9.226926061605187], [-0.024318270433178368, 0.9997023442705559, 0.001960760845596866, -1.9349200996349651], [0.0, 0.0, 0.0, 1.0]], [[0.29148187401327386, -0.0018872125102797172, -0.9565744903302884, 288.9629927563522], [-0.9565749844028618, -0.002265991222237224, -0.29147755402165276, 87.04068014367688], [-0.0016175093120891638, 0.9999956518469075, -0.0024657556455410104, -1.5871457110821734], [0.0, 0.0, 0.0, 1.0]], [[0.5382220754160116, -0.0051290731086876635, -0.8427874525311392, 255.1984064424123], [-0.8427581786498567, -0.013595067793043935, -0.5381206430257801, 158.08874774180447], [-0.008697692432914473, 0.9998944277976292, -0.011639733914233053, -1.7466662693696868], [0.0, 0.0, 0.0, 1.0]], [[0.7340106739605127, 0.007463156121573014, -0.6790969237249858, 202.59016206046476], [-0.6787291758738182, -0.02662647224030144, -0.7339058092110212, 218.2481117052801], [-0.02355920902070875, 0.9996175930208218, -0.014478653030481662, 0.3131283084225984], [0.0, 0.0, 0.0, 1.0]], [[0.8896709788410436, -0.011620305383931865, -0.45645428896090295, 140.65662212152014], [-0.45659904634464915, -0.018938778587301728, -0.889470985216931, 262.787535765799], [0.0016912377645126318, 0.9997531151081279, -0.022155102040355437, 0.8449511579976514], [0.0, 0.0, 0.0, 1.0]], [[0.9769929528528698, -0.004032439405611532, -0.21323346244966004, 63.627914412099216], [-0.21326049023790997, -0.028670973547983817, -0.9765745944777068, 288.8811073528637], [-0.002175633084148261, 0.9995807694770099, -0.02887129911230666, 3.7813580678793945], [0.0, 0.0, 0.0, 1.0]], [[0.9941178770885588, 0.05890361515819028, 0.0908846003139851, -20.854517244462727], [0.0921755065192685, -0.01957649036921297, -0.995550318679443, 293.5991374157589], [-0.056862311339351136, 0.9980717034091885, -0.024890809609708936, 5.372299573920569], [0.0, 0.0, 0.0, 1.0]], [[0.9381645965120569, 0.031495164515523734, 0.344753889700333, -95.47130346200447], [0.34544611391297336, -0.019939554508443914, -0.9382267298198395, 275.93565476458053], [-0.022675366232859855, 0.9993049928716184, -0.029586466298981977, 6.828283724844482], [0.0, 0.0, 0.0, 1.0]], [[0.8275969821364609, 0.027217131046477726, 0.5606625214299786, -160.91557872225331], [0.5612465495042183, -0.023664705424480577, -0.8273102757652545, 234.13124662461325], [-0.009249098779413595, 0.999349393102718, -0.03486035967968831, 8.232643515336395], [0.0, 0.0, 0.0, 1.0]], [[0.655967680555851, 0.04313604031992111, 0.7535553623269462, -217.55362265273078], [0.7544871223427284, -0.009240989133252787, -0.656249789591454, 183.15759750866786], [-0.021344420469189006, 0.9990264691915614, -0.03860737713801892, 9.56839221232787], [0.0, 0.0, 0.0, 1.0]], [[0.4194301189101746, 0.05592641832144967, 0.9060632489427717, -273.2654863278769], [0.9075653006545801, -0.0037451848004409678, -0.41989427078560193, 124.61471408950437], [-0.020089808330556954, 0.998427868864118, -0.05232771996462988, 10.215675944355567], [0.0, 0.0, 0.0, 1.0]], [[0.18806807868817216, 0.043039579796716014, 0.981212511309075, -296.8762414563627], [0.9820676062273536, -0.02164347999175396, -0.18728261150657377, 49.386563349400646], [0.01317628845370214, 0.9988389030993778, -0.04633822480216718, 10.55217129795393], [0.0, 0.0, 0.0, 1.0]], [[-0.09041449386402008, 0.03774549758073021, 0.9951886739265556, -301.2462635232101], [0.9958162217356161, -0.009857449989015714, 0.09084538077368752, -28.409940010826613], [0.013239026683079694, 0.9992387643061578, -0.0366963224368269, 10.516160583363828], [0.0, 0.0, 0.0, 1.0]], [[-0.33836760896441626, 0.03661270931181674, 0.9403014786336094, -288.8873931890209], [0.9408098471750788, -0.007651453039647994, 0.3388484716282295, -106.36018364153438], [0.019600833199354458, 0.9993002375578777, -0.031856593582186704, 10.03829116188693], [0.0, 0.0, 0.0, 1.0]], [[-0.5834221132087777, 0.0198010047912573, 0.8119276802944096, -253.31890019420013], [0.8121642529188168, 0.017675804170313877, 0.5831610345588544, -180.97553437007065], [-0.0028043002379666867, 0.999647681013761, -0.026394123285042433, 8.86708378139569], [0.0, 0.0, 0.0, 1.0]], [[-0.7665471635581582, 0.02472644411468398, 0.6417118114873575, -200.2274799327335], [0.6421174811248368, 0.014701720621891472, 0.766465263299421, -240.64383011625435], [0.00951769272656475, 0.9995861455483462, -0.027146844254230293, 7.9915654536975875], [0.0, 0.0, 0.0, 1.0]], [[-0.9144201287760861, 0.026241207781073597, 0.40391487606093, -142.91407844485343], [0.4043074084063886, 0.01170659764748638, 0.9145482355126109, -295.84255296483065], [0.01927038133602109, 0.999587092046366, -0.021314263239763705, 6.122894449541661], [0.0, 0.0, 0.0, 1.0]], [[-0.9818229625246632, 0.04282513638616512, 0.18490451036359395, -62.01552205849998], [0.1857319966039426, 0.016190273615896835, 0.9824670480366023, -306.44882092071356], [0.0390806307114806, 0.9989513915770617, -0.023849980491483246, 4.821848617787279], [0.0, 0.0, 0.0, 1.0]], [[-0.9593832991316313, 0.027689353654593043, -0.2807436286748063, 95.17300092234095], [-0.2800374829215934, 0.02681159437782618, 0.9596145823015914, -295.2950778441257], [0.034098291837641306, 0.9992569429836903, -0.017968538968019844, 1.7758220736631034], [0.0, 0.0, 0.0, 1.0]], [[-0.8314452747980201, 0.04739334118954478, -0.5535816346546697, 164.2547985487199], [-0.5529945890619286, 0.025910832810408575, 0.8327818521145257, -267.33047498020863], [0.053812075636174586, 0.9985401844462558, 0.00466482172908846, 0.5337818649166874], [0.0, 0.0, 0.0, 1.0]], [[-0.6707526055091445, 0.021946945595019852, -0.7413563743448515, 222.16354226085042], [-0.7411560077234612, 0.017774062672705874, 0.6710975003019515, -211.115964527357], [0.02790545498849612, 0.9996011275879776, 0.004344111730728706, -1.1353637242512586], [0.0, 0.0, 0.0, 1.0]], [[-0.45411782087038827, 0.0036161122266960464, -0.8909343008888445, 284.0085958549848], [-0.8909035615106672, 0.007402171718994901, 0.45413219654793435, -154.63030901739833], [0.008237041673995171, 0.9999660652173186, -0.00013985082915252597, -3.0341753443051678], [0.0, 0.0, 0.0, 1.0]], [[-0.20339865995907677, 0.0064422445733032085, -0.9790748095072765, 313.43404580327245], [-0.9790329634142142, 0.010009162356955769, 0.20345582620631397, -77.94748003483456], [0.011110430920248373, 0.9999291545673473, 0.004271319584922598, -3.0307571882668185], [0.0, 0.0, 0.0, 1.0]]]}
+const $=id=>document.getElementById(id)
+const gl=$('vol').getContext('webgl2'),p=gl.createProgram()
+function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\n'+src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s)}
+shader(gl.VERTEX_SHADER,`void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}`)
+shader(gl.FRAGMENT_SHADER,`precision highp float;uniform highp sampler3D tex;uniform float scale;uniform float offsetX;uniform vec4 opt;uniform vec2 angle;out vec4 color;
+vec3 heat(float v){return clamp(vec3(2.3*v,1.35*v-.25,1.55*v-.78),0.,1.);}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-vec2(offsetX,0.))/520.-.5;vec3 bg=vec3(.02,.044,.078);
+ if(opt.x>0.){
+ vec3 a=vec3(uv.x*(opt.x==3.?1.1:2.46),-uv.y*1.13,opt.y-.5);
+ if(opt.x==3.)a.y=-uv.y*1.1;
+ vec3 q=(opt.x==1.?a.zxy:(opt.x==2.?a.xzy:a))+.5;
+ float v=texture(tex,q).r*3.1875;
+ color=vec4(any(greaterThan(abs(q-.5),vec3(.5)))||v<opt.z?bg:heat(v/scale),1);return;}
+ float c=cos(angle.x),s=sin(angle.x),d=cos(angle.y),e=sin(angle.y);
+ mat3 R=mat3(c,s,0,-s*d,c*d,e,s*e,-c*e,d);
+ vec3 sum=vec3(0);float t=1.;
+ for(int i=0;i<180;i++){
+ vec3 q=R*vec3(uv.x*54.,float(i)*.32-28.64,-uv.y*54.)/vec3(22,22,48)+.5;
+ if(any(greaterThan(abs(q-.5),vec3(.5))))continue;
+ float v=texture(tex,q).r*3.1875;
+ if(v<=opt.z)continue;
+ float alpha=1.-exp(-opt.w*(v-opt.z)*.17/scale);sum+=t*alpha*heat(v/scale);t*=1.-alpha;if(t<.008)break;}
+ color=vec4(sum+t*bg,1);}`)
+gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p)
+gl.bindTexture(gl.TEXTURE_3D,gl.createTexture())
+for(let key of [gl.TEXTURE_WRAP_R,gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_3D,key,gl.CLAMP_TO_EDGE)
+gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+const {ids,T}=meta
+let use
+let j=0,frame=null,seq=0,a=.45,b=.16,timer=null
+const cond=$('cond'),method=$('method'),mode=$('mode'),pos=$('pos'),time=$('time'),cam=$('cam'),gain=$('gain')
+ids.forEach((id,i)=>cam.add(new Option('相机 '+id,i)))
+const ref=$('ref')
+for(const option of method.options)ref.add(option.cloneNode(true))
+ref.value='neural'
+function pose(){
+ use=meta.active[cond.value]
+ $("nc").textContent=use.length
+ $("nx").textContent=ids.length-use.length
+ const t=T[j],id=ids[j]
+ $('selected').textContent='物理相机 '+id+'　·　comp'+(Math.floor((id-1)/6)+1)+' / cam'+((id-1)%6)
+ $('status').textContent=use.includes(id)?'参与求解':([7,18].includes(id)?'仅供对照 · 同步存疑':'仅供对照 · 有背景干扰')
+ $('coords').textContent='光心 XYZ　'+[0,1,2].map(k=>t[k][3].toFixed(2)).join('，')
+ $('axis').textContent='光轴 XYZ　'+[0,1,2].map(k=>t[k][2].toFixed(3)).join('，')
+ $('rig').innerHTML='<circle r="123" fill="none" stroke="#36485d" stroke-dasharray="3 6"/><path d="M-40 0H42m-5 -4l5 4 -5 4M0 38V-42m-4 5 4 -5 4 5" stroke="#7b94ac" fill="none"/><text x="56" y="4" fill="#8ba4bc">+X</text><text y="-50" fill="#8ba4bc">+Y</text><circle r="5" fill="#ffaf66"/>'+T.map((m,i)=>{
+ let x=m[0][3]*.41,y=-m[1][3]*.41,deg=Math.atan2(-m[1][2],m[0][2])*180/Math.PI
+ let c=i===j?'#ffaf66':use.includes(ids[i])?'#66d6ca':'#52647a'
+ return '<g role="button" aria-label="相机 '+ids[i]+'" tabindex="0" transform="translate('+x+' '+y+')"><title>相机 '+ids[i]+'</title><path transform="rotate('+deg+')" d="M14 -5L24 0 14 5Z" fill="'+c+'"/><circle r="13" fill="'+c+'"/><text y="4" fill="'+(i===j||use.includes(ids[i])?'#09111c':'white')+'">'+ids[i]+'</text></g>'
+ }).join('')
+ document.querySelectorAll('#rig g').forEach((node,i)=>{node.onclick=()=>{cam.value=i;cam.onchange()};node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();node.onclick()}}})
+}
+function compare(){
+ if(!frame)return
+ const [B,P,metrics]=frame
+ const n=184*141,g=255/parseInt(gain.value)/6
+ for(const id of ['obs','sim','diff']){
+  const ctx=$(id).getContext('2d'),im=ctx.createImageData(184,141)
+  for(let i=0;i<n;i++){
+   const ix=preview?j*92*71+Math.floor(i/368)*92+((i%184)>>1):j*n+i;const u=B[ix]-64,v=P[44*44*96+ix]-64
+   let z=(id==='obs'?u:id==='sim'?v:2*Math.abs(u-v))*g
+   im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=z;im.data[4*i+3]=255
+  }
+  ctx.putImageData(im,0,0)
+ }
+ $('pair').textContent='相机 '+ids[j]+'　/　逐机对照'
+ ;['full','roi','rmse'].forEach((id,k)=>$(id).textContent=metrics[j][k].toFixed(2)+(k===2?' DN':'%'))
+}
+function draw(){
+ if(!frame)return
+ let m=mode.selectedIndex
+ pos.max=m===3?95:43;pos.disabled=!m
+ $('where').textContent=m?(' XYZ'[m]+' = '+([-11,-13,-25][m-1]+.5*(Number(pos.value)+.5)).toFixed(2)+' mm'):'拖动旋转 · −Z 向上'
+ let scale=[.6,1,2][cond.selectedIndex],threshold=$('cut').value*.005
+ $('level').textContent=threshold.toFixed(3)
+ $('high').textContent='≥ '+scale
+ gl.uniform1f(gl.getUniformLocation(p,'scale'),scale)
+ gl.uniform4f(gl.getUniformLocation(p,'opt'),m,(+pos.value+.5)/(+pos.max+1),threshold,$('opacity').value/40)
+ gl.uniform2f(gl.getUniformLocation(p,'angle'),a,b)
+ const dual=!!frame[3]
+ for(let i=0;i<(dual?2:1);i++){
+  gl.viewport(i*260,0,dual?260:520,520)
+  gl.uniform1f(gl.getUniformLocation(p,'offsetX'),dual?(i?130:-130):0)
+  gl.bindTexture(gl.TEXTURE_3D,textures[i])
+  gl.drawArrays(gl.TRIANGLES,0,3)
+ }
+}
+const textures=[gl.getParameter(gl.TEXTURE_BINDING_3D),gl.createTexture()]
+gl.bindTexture(gl.TEXTURE_3D,textures[1])
+for(let key of [gl.TEXTURE_WRAP_R,gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_3D,key,gl.CLAMP_TO_EDGE)
+gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+const pending=new Map()
+function receive(key,str,stats){
+ let s=document.currentScript,cb=pending.get(s)
+ if(!cb)return
+ pending.delete(s)
+ let bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(str):Uint8Array.from(atob(str),c=>c.charCodeAt(0))
+ new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(raw=>cb[0]([new Uint8Array(raw),stats])).catch(cb[1])
+}
+function fetchLocal(name,rank){
+ return new Promise((resolve,reject)=>{
+  let s=document.createElement('script');pending.set(s,[resolve,reject])
+  s.src='../../data/'+cond.value+'/web/'+name+rank+'.js'
+  s.onload=s.onerror=()=>{if(pending.delete(s))reject(Error(s.src));s.remove()}
+  document.head.appendChild(s)
+ })
+}
+const cache=new Map()
+const bytesPerView=23*92*71, count3D=44*44*96
+const first=n=>1+Math.floor((n-1)/10)*10
+const online=location.protocol!=='file:'
+let preview=false, last=null
+async function request(url,asText=false) {
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(18000)})
+   if(!r.ok)throw Error('HTTP '+r.status)
+   if(asText)return await r.text()
+   return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
+  }catch(e){
+   if(attempt===2)throw e
+   await new Promise(res=>setTimeout(res,400*(attempt+1)))
+  }
+ }
+}
+function segment(c,m,start){
+ const url='../'+'stream/'+c+'/'+m+'/'+start+'.bin'
+ let value=cache.get(url)
+ if(value)cache.delete(url)
+ else value=request(url).then(data=>{
+  if(data.length!==10*(bytesPerView+(m==='b'?0:552+count3D)))throw Error('分段长度异常')
+  return data
+ }).catch(e=>{if(cache.get(url)===value)cache.delete(url);throw e})
+ cache.set(url,value)
+ if(cache.size>15)cache.delete(cache.keys().next().value)
+ return value
+}
+function warm(rank){
+ if(!online)return
+ const list=['b',method.value,ref.value].filter(Boolean)
+ for(const m of new Set(list)){
+  const k=(first(rank)+9)%500+1
+  segment(cond.value,m,k).catch(()=>{})
+  if(timer)segment(cond.value,m,(k+9)%500+1).catch(()=>{})
+ }
+}
+async function sample(name,rank){
+ if(!online)return fetchLocal(name,rank)
+ const k=first(rank),data=await segment(cond.value,name,k)
+ let pos=(rank-k)*(data.length/10)
+ if(name==='b')return [data.subarray(pos,pos+bytesPerView)]
+ const metrics=new DataView(data.buffer,data.byteOffset+pos,552)
+ const stats=Array.from({length:23},(_,i)=>[0,1,2].map(j=>metrics.getFloat64((3*i+j)*8,true)))
+ pos+=552
+ return [data.subarray(pos,pos+count3D+bytesPerView),stats]
+}
+async function original(c,m,n){
+ const src=(await request('https://raw.githubusercontent.com/silkemo/flame-20261225-v1.5.1/main/data/'+c+'/web/'+m+n+'.js',true)).trim().replace(/;$/,'')
+ if(!src.startsWith('receive(')||!src.endsWith(')'))throw Error('文件异常')
+ const [id,s]=JSON.parse('['+src.slice(8,-1)+']')
+ if(id!==m+n)throw Error('帧号不符')
+ const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(s):Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+ return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+}
+$('detail').onclick=async()=>{
+ if(!last||!preview)return
+ stop()
+ const id=++seq,[c,m,n]=last
+ $('detail').textContent='正在读取…'
+ try{
+  const [B,P]=await Promise.all([original(c,'b',n),original(c,m,n)])
+  if(id!==seq)return
+  if(B.length!==596712||P.length!==596712+count3D)throw Error('长度异常')
+  frame[0]=B;frame[1]=P;preview=false;compare()
+  $('detail').textContent='已显示原尺寸'
+ }catch(e){if(id===seq)$('detail').textContent='原图未加载，点击重试'}
+}
+
+async function load(rank=+time.value,playToken=null){
+ const id=++seq
+ $('detail').disabled=true;const wait=setTimeout(()=>{if(id===seq)$('stamp').textContent='缓冲第 '+rank+' 帧…'},300);if(!frame)$('stamp').textContent='载入中…'
+ try{
+  const dual=ref.value&&ref.value!==method.value
+  let [[B],[P,stats],[Q]]=await Promise.all([sample('b',rank),sample(method.value,rank),dual?sample(ref.value,rank):[]])
+  if(playToken!==null)await new Promise(requestAnimationFrame)
+  if(seq!==id||(playToken!==null&&timer!==playToken))return
+  if(B.length!==(online?bytesPerView:596712)||P.length!==B.length+count3D)throw Error('数据长度异常')
+  preview=online;last=[cond.value,method.value,rank]
+  $('detail').disabled=!online;$('detail').textContent=online?'查看原尺寸':'已显示原尺寸'
+  warm(rank)
+  frame=[B,P,stats,Q]
+  $('primary').textContent=method.selectedOptions[0].textContent
+  $('secondary').textContent=dual?ref.selectedOptions[0].textContent:''
+  for(const [i,data] of [P,Q].entries())if(data){
+   gl.bindTexture(gl.TEXTURE_3D,textures[i])
+   gl.texImage3D(gl.TEXTURE_3D,0,gl.R8,44,44,96,0,gl.RED,gl.UNSIGNED_BYTE,data.subarray(0,44*44*96))
+  }
+  draw();compare()
+  time.value=rank;$('num').value=rank
+  $('stamp').textContent=cond.value+'　·　第 '+time.value+' 帧'
+  $('warning').textContent=(cond.selectedIndex<2?'发光区域抵达视场上缘，顶部截断。'+(cond.value==='flame2'?'7、18 号同步存疑，已排除。':''):'')+(method.value==='cgls'?'CGLS 负值仅保留在定量数据和回投中。':'')+(!use.includes(ids[j])?' 此视角未参与拟合。':'')
+ }catch(e){if(id===seq){stop();$('stamp').textContent='网络中断，请重试';console.error(e)}}finally{clearTimeout(wait)}
+}
+function stop(){if(timer&&last){++seq;$('stamp').textContent=last[0]+'　·　第 '+last[2]+' 帧';$('detail').disabled=!preview}clearTimeout(timer);timer=null;$('play').textContent='播放'}
+function jump(i){stop();time.value=Math.min(500,Math.max(1,Math.round(i)));load()}
+cam.onchange=()=>{j=Number(cam.value);pose();compare();$('warning').textContent=$('warning').textContent.replace(' 此视角未参与拟合。','')+(!use.includes(ids[j])?' 此视角未参与拟合。':'')}
+gain.onchange=compare
+cond.onchange=()=>{pose();gain.selectedIndex=cond.selectedIndex;$('cut').value=[12,16,24][cond.selectedIndex];jump(+time.value)}
+method.onchange=()=>{
+ if(method.value===ref.value)ref.value=method.value==='neural'?'splat':'neural'
+ jump(+time.value)
+}
+ref.onchange=time.oninput=()=>jump(+time.value)
+$('prev').onclick=()=>jump(+time.value-1);$('next').onclick=()=>jump(+time.value+1)
+$('num').onchange=()=>jump(+$('num').value)
+$('play').onclick=()=>{
+ if(timer)return stop()
+ $('play').textContent='暂停'
+ async function tick(){
+  const token=timer,start=performance.now()
+  await load(time.value%500+1,token)
+  if(timer===token)timer=setTimeout(tick,Math.max(0,+$('speed').value-performance.now()+start))
+ }
+ timer=setTimeout(tick,10);warm(+time.value)
+}
+const cv=$('vol')
+cv.onpointerdown=e=>cv.setPointerCapture(e.pointerId)
+cv.onpointermove=e=>{if(e.buttons){a-=e.movementX*.012;b+=e.movementY*.012;draw()}}
+$('reset').onclick=()=>{a=.45;b=.16;mode.selectedIndex=0;draw()}
+for(let el of [mode,pos,$('opacity'),$('cut')])el.oninput=draw
+for(let el of document.querySelectorAll('#views canvas'))el.onclick=()=>{stop();$('big').getContext('2d').drawImage(el,0,0);$('zoom').showModal()}
+$('zoom').onclick=()=>$('zoom').close()
+cam.value=5;j=5;time.value=250;pose();load()
+
+
+</script></html>
+
+
